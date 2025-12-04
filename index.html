@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Máquina de Galton - Distribución Normal</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div class="container">
+        <h1> Máquina de Galton</h1>
+        <p class="subtitle">Visualización interactiva de la distribución normal</p>
+
+        <div class="main-content">
+            <div class="top-row">
+                <div class="simulation-panel">
+                    <canvas id="galtonCanvas" width="600" height="500"></canvas>
+                    
+                    <div class="controls">
+                        <button id="dropOneBtn">Soltar 1 Bola</button>
+                        <button id="drop10Btn">Soltar 10 Bolas</button>
+                        <button id="drop100Btn">Soltar 100 Bolas</button>
+                        <button id="autoBtn">Modo Automático</button>
+                        <button id="resetBtn">Reiniciar</button>
+                    </div>
+
+                    <div class="slider-control">
+                        <label>Velocidad de simulación: <span id="speedValue">50</span>ms</label>
+                        <input type="range" id="speedSlider" min="10" max="100" value="50">
+                    </div>
+
+                    <div class="legend">
+                        <div class="legend-item">
+                            <div class="legend-color" style="background: #667eea;"></div>
+                            <span>Clavijas</span>
+                        </div>
+                        <div class="legend-item">
+                            <div class="legend-color" style="background: #48bb78;"></div>
+                            <span>Bolas</span>
+                        </div>
+                        <div class="legend-item">
+                            <div class="legend-color" style="background: #ed8936;"></div>
+                            <span>Histograma</span>
+                        </div>
+                        <div class="legend-item">
+                            <div class="legend-color" style="background: #e53e3e;"></div>
+                            <span>Curva Normal</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="histogram-panel">
+                    <h3>📊 Distribución de Resultados</h3>
+                    <div class="histogram-container">
+                        <canvas id="histogramCanvas" width="600" height="400"></canvas>
+                        <div class="stats-overlay">
+                            <div class="stat-item">
+                                <div class="stat-label">Bolas Totales</div>
+                                <div class="stat-value" id="totalBalls">0</div>
+                            </div>
+                            <div class="stat-item">
+                                <div class="stat-label">Media (μ)</div>
+                                <div class="stat-value" id="mean">0</div>
+                            </div>
+                            <div class="stat-item">
+                                <div class="stat-label">Desv. Est. (σ)</div>
+                                <div class="stat-value" id="stdDev">0</div>
+                            </div>
+                            <div class="stat-item">
+                                <div class="stat-label">Contenedor Máx.</div>
+                                <div class="stat-value" id="maxBin">0</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="info-section">
+                <div class="info-card">
+                    <h3> ¿Qué es la Máquina de Galton?</h3>
+                    <p>La máquina de Galton, también conocida como tablero de Galton o quincunx, fue inventada por Sir Francis Galton para demostrar el teorema del límite central y la distribución normal.</p>
+                    <p><strong>Funcionamiento:</strong> Las bolas caen desde la parte superior y rebotan aleatoriamente en las clavijas. Cada clavija representa una decisión binaria (izquierda o derecha) con 50% de probabilidad.</p>
+                </div>
+
+                <div class="info-card">
+                    <h3> Distribución Normal</h3>
+                    <p>La distribución normal (o gaussiana) aparece cuando muchos eventos aleatorios e independientes se combinan. Es simétrica alrededor de la media y tiene forma de campana.</p>
+                    <div class="formula">
+                        f(x) = (1/σ√2π) × e^(-(x-μ)²/2σ²)
+                    </div>
+                    <p style="margin-top: 10px;"><strong>Propiedades clave:</strong></p>
+                    <p>• 68% de los datos están dentro de ±1σ de la media</p>
+                    <p>• 95% están dentro de ±2σ</p>
+                    <p>• 99.7% están dentro de ±3σ</p>
+                </div>
+
+                <div class="info-card">
+                    <h3> Aplicaciones Prácticas</h3>
+                    <p>• <strong>Ciencias Naturales:</strong> Alturas, pesos, medidas biológicas</p>
+                    <p>• <strong>Finanzas:</strong> Modelos de riesgo y retornos de inversión</p>
+                    <p>• <strong>Control de Calidad:</strong> Variaciones en manufactura</p>
+                    <p>• <strong>Psicometría:</strong> Puntuaciones de tests de inteligencia</p>
+                    <p>• <strong>Física:</strong> Errores de medición y fenómenos aleatorios</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('galtonCanvas');
+        const ctx = canvas.getContext('2d');
+        const histogramCanvas = document.getElementById('histogramCanvas');
+        const histCtx = histogramCanvas.getContext('2d');
+
+        // Configuración
+        const config = {
+            rows: 12,
+            binCount: 13,
+            pegRadius: 4,
+            ballRadius: 5,
+            spacing: 45,
+            startY: 50,
+            binHeight: 250,
+            binStartY: 450
+        };
+
+        // Estado
+        let balls = [];
+        let bins = new Array(config.binCount).fill(0);
+        let autoMode = false;
+        let animationSpeed = 50;
+        let ballIdCounter = 0;
+
+        // Clase Bola
+        class Ball {
+            constructor(id) {
+                this.id = id;
+                this.x = canvas.width / 2;
+                this.y = config.startY - 20;
+                this.vx = 0;
+                this.vy = 0;
+                this.row = 0;
+                this.col = 0;
+                this.falling = true;
+                this.inBin = false;
+                this.finalBin = -1;
+                this.color = `hsl(${Math.random() * 60 + 140}, 70%, 55%)`;
+            }
+
+            update() {
+                if (this.inBin) return;
+
+                // Gravedad
+                this.vy += 0.5;
+                this.y += this.vy;
+                this.x += this.vx;
+
+                // Fricción
+                this.vx *= 0.95;
+                this.vy *= 0.98;
+
+                // Colisión con clavijas
+                const pegs = getPegs();
+                for (let peg of pegs) {
+                    const dx = this.x - peg.x;
+                    const dy = this.y - peg.y;
+                    const distance = Math.sqrt(dx * dx + dy * dy);
+
+                    if (distance < config.pegRadius + config.ballRadius) {
+                        // Rebote
+                        const angle = Math.atan2(dy, dx);
+                        const force = (config.pegRadius + config.ballRadius - distance) * 0.5;
+                        
+                        this.vx += Math.cos(angle) * force;
+                        this.vy += Math.sin(angle) * force;
+
+                        // Componente aleatorio
+                        this.vx += (Math.random() - 0.5) * 2;
+                    }
+                }
+
+                // Caer en contenedor
+                if (this.y > config.binStartY && !this.inBin) {
+                    const binIndex = Math.floor((this.x - 50) / ((canvas.width - 100) / config.binCount));
+                    if (binIndex >= 0 && binIndex < config.binCount) {
+                        this.finalBin = binIndex;
+                        this.inBin = true;
+                        bins[binIndex]++;
+                        updateStats();
+                    }
+                }
+
+                // Límites laterales
+                if (this.x < config.ballRadius) {
+                    this.x = config.ballRadius;
+                    this.vx *= -0.5;
+                }
+                if (this.x > canvas.width - config.ballRadius) {
+                    this.x = canvas.width - config.ballRadius;
+                    this.vx *= -0.5;
+                }
+            }
+
+            draw() {
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, config.ballRadius, 0, Math.PI * 2);
+                ctx.fill();
+                
+                // Brillo
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+                ctx.beginPath();
+                ctx.arc(this.x - 1.5, this.y - 1.5, config.ballRadius * 0.4, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        // Obtener posiciones de clavijas
+        function getPegs() {
+            const pegs = [];
+            for (let row = 0; row < config.rows; row++) {
+                const pegsInRow = row + 1;
+                const rowY = config.startY + row * config.spacing;
+                const rowWidth = (pegsInRow - 1) * config.spacing;
+                const startX = (canvas.width - rowWidth) / 2;
+
+                for (let col = 0; col < pegsInRow; col++) {
+                    pegs.push({
+                        x: startX + col * config.spacing,
+                        y: rowY,
+                        row: row,
+                        col: col
+                    });
+                }
+            }
+            return pegs;
+        }
+
+        // Dibujar clavijas
+        function drawPegs() {
+            const pegs = getPegs();
+            for (let peg of pegs) {
+                // Sombra
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.2)';
+                ctx.beginPath();
+                ctx.arc(peg.x + 1, peg.y + 1, config.pegRadius, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Clavija
+                const gradient = ctx.createRadialGradient(peg.x, peg.y, 0, peg.x, peg.y, config.pegRadius);
+                gradient.addColorStop(0, '#8b9dc3');
+                gradient.addColorStop(1, '#667eea');
+                ctx.fillStyle = gradient;
+                ctx.beginPath();
+                ctx.arc(peg.x, peg.y, config.pegRadius, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        // Dibujar líneas guía de los contenedores
+        function drawBinGuides() {
+            const binWidth = (canvas.width - 100) / config.binCount;
+            
+            ctx.strokeStyle = 'rgba(102, 126, 234, 0.3)';
+            ctx.lineWidth = 1;
+            ctx.setLineDash([5, 5]);
+            
+            for (let i = 0; i <= config.binCount; i++) {
+                const x = 50 + i * binWidth;
+                ctx.beginPath();
+                ctx.moveTo(x, config.binStartY);
+                ctx.lineTo(x, canvas.height);
+                ctx.stroke();
+            }
+            
+            ctx.setLineDash([]);
+        }
+
+        // Dibujar histograma en canvas separado
+        function drawHistogram() {
+            histCtx.clearRect(0, 0, histogramCanvas.width, histogramCanvas.height);
+            
+            const binWidth = (histogramCanvas.width - 100) / config.binCount;
+            const maxBinValue = Math.max(...bins, 1);
+            const availableHeight = histogramCanvas.height - 40;
+
+            for (let i = 0; i < config.binCount; i++) {
+                const x = 50 + i * binWidth;
+                const height = (bins[i] / maxBinValue) * availableHeight;
+                const y = histogramCanvas.height - 30 - height;
+
+                // Barra del histograma
+                const gradient = histCtx.createLinearGradient(x, y, x, histogramCanvas.height - 30);
+                gradient.addColorStop(0, '#ed8936');
+                gradient.addColorStop(1, '#dd6b20');
+                histCtx.fillStyle = gradient;
+                histCtx.fillRect(x, y, binWidth - 2, height);
+
+                // Borde
+                histCtx.strokeStyle = '#c05621';
+                histCtx.lineWidth = 1;
+                histCtx.strokeRect(x, y, binWidth - 2, height);
+
+                // Etiqueta del valor
+                histCtx.fillStyle = '#2d3748';
+                histCtx.font = 'bold 12px Arial';
+                histCtx.textAlign = 'center';
+                histCtx.fillText(bins[i], x + binWidth / 2, histogramCanvas.height - 12);
+                
+                // Etiqueta del bin
+                histCtx.fillStyle = '#718096';
+                histCtx.font = '10px Arial';
+                histCtx.fillText(i, x + binWidth / 2, histogramCanvas.height - 2);
+            }
+
+            // Dibujar curva normal teórica
+            if (bins.reduce((a, b) => a + b, 0) > 20) {
+                drawNormalCurve();
+            }
+        }
+
+        // Dibujar curva normal
+        function drawNormalCurve() {
+            const stats = calculateStats();
+            if (stats.stdDev === 0) return;
+
+            const binWidth = (histogramCanvas.width - 100) / config.binCount;
+            const totalBalls = bins.reduce((a, b) => a + b, 0);
+            const availableHeight = histogramCanvas.height - 40;
+
+            // Calcular el valor máximo de la curva normal teórica
+            let maxNormalValue = 0;
+            for (let i = 0; i < config.binCount; i++) {
+                const normalizedX = (i - stats.mean) / stats.stdDev;
+                const normalValue = (1 / (stats.stdDev * Math.sqrt(2 * Math.PI))) * 
+                                   Math.exp(-0.5 * normalizedX * normalizedX);
+                const scaledValue = normalValue * totalBalls * binWidth;
+                if (scaledValue > maxNormalValue) {
+                    maxNormalValue = scaledValue;
+                }
+            }
+
+            // Obtener el valor máximo del histograma real
+            const maxBinValue = Math.max(...bins, 1);
+
+            histCtx.strokeStyle = '#e53e3e';
+            histCtx.lineWidth = 3;
+            histCtx.beginPath();
+
+            let firstPoint = true;
+            
+            for (let i = 0; i < config.binCount; i++) {
+                const x = 50 + i * binWidth + binWidth / 2;
+                const normalizedX = (i - stats.mean) / stats.stdDev;
+                const normalValue = (1 / (stats.stdDev * Math.sqrt(2 * Math.PI))) * 
+                                   Math.exp(-0.5 * normalizedX * normalizedX);
+                const scaledValue = normalValue * totalBalls * binWidth;
+                
+                // Escalar la curva normal para que su máximo coincida con el máximo del histograma
+                const normalizedHeight = (scaledValue / maxNormalValue) * maxBinValue;
+                const height = (normalizedHeight / maxBinValue) * availableHeight;
+                const y = histogramCanvas.height - 30 - height;
+
+                if (firstPoint) {
+                    histCtx.moveTo(x, y);
+                    firstPoint = false;
+                } else {
+                    histCtx.lineTo(x, y);
+                }
+            }
+
+            histCtx.stroke();
+        }
+
+        // Calcular estadísticas
+        function calculateStats() {
+            const totalBalls = bins.reduce((a, b) => a + b, 0);
+            if (totalBalls === 0) return { mean: 0, stdDev: 0 };
+
+            // Media
+            let mean = 0;
+            for (let i = 0; i < bins.length; i++) {
+                mean += i * bins[i];
+            }
+            mean /= totalBalls;
+
+            // Desviación estándar
+            let variance = 0;
+            for (let i = 0; i < bins.length; i++) {
+                variance += bins[i] * Math.pow(i - mean, 2);
+            }
+            variance /= totalBalls;
+            const stdDev = Math.sqrt(variance);
+
+            return { mean, stdDev };
+        }
+
+        // Actualizar estadísticas en UI
+        function updateStats() {
+            const stats = calculateStats();
+            const totalBalls = bins.reduce((a, b) => a + b, 0);
+            const maxBin = Math.max(...bins);
+
+            document.getElementById('totalBalls').textContent = totalBalls;
+            document.getElementById('mean').textContent = stats.mean.toFixed(2);
+            document.getElementById('stdDev').textContent = stats.stdDev.toFixed(2);
+            document.getElementById('maxBin').textContent = maxBin;
+            
+            drawHistogram();
+        }
+
+        // Loop de animación
+        function animate() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            drawBinGuides();
+            drawPegs();
+
+            // Actualizar y dibujar bolas
+            balls = balls.filter(ball => {
+                ball.update();
+                ball.draw();
+                return ball.y < canvas.height + 50;
+            });
+
+            requestAnimationFrame(animate);
+        }
+
+        // Agregar bola
+        function addBall() {
+            balls.push(new Ball(ballIdCounter++));
+        }
+
+        // Event listeners
+        document.getElementById('dropOneBtn').addEventListener('click', () => {
+            addBall();
+        });
+
+        document.getElementById('drop10Btn').addEventListener('click', () => {
+            for (let i = 0; i < 10; i++) {
+                setTimeout(() => addBall(), i * 100);
+            }
+        });
+
+        document.getElementById('drop100Btn').addEventListener('click', () => {
+            for (let i = 0; i < 100; i++) {
+                setTimeout(() => addBall(), i * 20);
+            }
+        });
+
+        let autoInterval;
+        document.getElementById('autoBtn').addEventListener('click', (e) => {
+            autoMode = !autoMode;
+            if (autoMode) {
+                e.target.textContent = 'Detener Automático';
+                e.target.style.background = 'linear-gradient(135deg, #e53e3e 0%, #c53030 100%)';
+                autoInterval = setInterval(() => addBall(), animationSpeed);
+            } else {
+                e.target.textContent = 'Modo Automático';
+                e.target.style.background = 'linear-gradient(135deg, #6BA3BE 0%, #1E4A6A 100%)';
+                clearInterval(autoInterval);
+            }
+        });
+
+        document.getElementById('resetBtn').addEventListener('click', () => {
+            balls = [];
+            bins = new Array(config.binCount).fill(0);
+            updateStats();
+            if (autoMode) {
+                document.getElementById('autoBtn').click();
+            }
+        });
+
+        document.getElementById('speedSlider').addEventListener('input', (e) => {
+            animationSpeed = parseInt(e.target.value);
+            document.getElementById('speedValue').textContent = animationSpeed;
+            
+            if (autoMode) {
+                clearInterval(autoInterval);
+                autoInterval = setInterval(() => addBall(), animationSpeed);
+            }
+        });
+
+        // Iniciar
+        animate();
+        updateStats();
+    </script>
+</body>
+</html>
